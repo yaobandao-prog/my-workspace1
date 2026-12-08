@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>案头工作台 · 多线并行与日常观察</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-paper: #F9F8F6;
+      --card-bg: #FFFFFF;
+      --card-subtle: #F4F2ED;
+      --border-hairline: #E6E2DA;
+      --text-main: #2C2B29;
+      --text-muted: #78756E;
+      --accent-study: #B06A4B;    /* 期末冲刺：陶土棕 */
+      --accent-cet6: #4E7A65;     /* 六级备考：鼠尾草绿 */
+      --accent-work: #4D6B82;     /* 日常工作：雾霾蓝 */
+      --accent-life: #8C7A6B;     /* 生活杂务：暖褐 */
+    }
+
+    body {
+      background-color: var(--bg-paper);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-serif-editorial {
+      font-family: 'Noto Serif SC', "Songti SC", Georgia, serif;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .card-surface {
+      background: var(--card-bg);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .card-surface:hover {
+      border-color: #D5CFC4;
+    }
+
+    /* 自定义滚动条 */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #DCD7CD;
+      border-radius: 999px;
+    }
+
+    /* 勾选框动效 */
+    .check-circle {
+      transition: all 0.18s ease;
+    }
+    .task-done {
+      text-decoration: line-through;
+      color: #A39F97;
+    }
+
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .sync-pulse {
+      animation: subtlePulse 1.8s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16 selection:bg-[#E8E2D5] selection:text-[#2C2B29]">
+
+  <!-- 顶部Toast提示（替代生硬alert） -->
+  <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 主容器 -->
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8 space-y-6">
+
+    <!-- 1. 卷首仪式感与控制台顶栏 -->
+    <header class="card-surface p-5 sm:p-7 relative overflow-hidden">
+      <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
+        <!-- 左侧：日期 + 静心短句 -->
+        <div class="space-y-3 max-w-2xl">
+          <div class="flex flex-wrap items-center gap-2.5 text-xs tracking-wide text-[#78756E]">
+            <span id="header-date" class="font-medium text-[#2C2B29]"></span>
+            <span class="text-[#D5CFC4]">|</span>
+            <span class="px-2 py-0.5 rounded-full bg-[#F4F2ED] text-[#5C5952]">多线并行 · 稳住节奏</span>
+            <!-- 实时同步状态指示器 -->
+            <button onclick="openModal('sync-modal')" id="sync-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F4F2ED] hover:bg-[#EAE6DD] text-[#5C5952] transition cursor-pointer">
+              <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-[#A39F97]"></span>
+              <span id="sync-label">本地模式 · 点击开启云同步</span>
+            </button>
+          </div>
+
+          <div class="group relative">
+            <p id="daily-quote-text" class="font-serif-editorial text-lg sm:text-xl leading-relaxed text-[#2C2B29]">
+              “把宏大的焦虑拆解为具体的动作，完成本身就是对混乱最好的回应。”
+            </p>
+            <div class="mt-2 flex items-center gap-3 text-xs text-[#8C8880]">
+              <span id="daily-quote-author">—— 案头随笔</span>
+              <button onclick="nextQuote()" class="hover:text-[#2C2B29] underline underline-offset-4 transition">换一句</button>
+              <button onclick="openModal('quote-modal')" class="hover:text-[#2C2B29] underline underline-offset-4 transition">自定义短句</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：极简专注钟 + 低电量防崩盘开关 + 设置 -->
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <!-- 番茄/专注时钟 -->
+          <div class="flex items-center gap-2 bg-[#F4F2ED] border border-[#E6E2DA] rounded-xl px-3 py-2">
+            <div class="flex flex-col">
+              <div class="flex items-center gap-1 text-[11px] text-[#78756E]">
+                <button onclick="setTimerPreset(15)" class="hover:text-[#2C2B29] transition">15m</button>
+                <span>·</span>
+                <button onclick="setTimerPreset(25)" class="hover:text-[#2C2B29] font-semibold text-[#2C2B29] transition">25m</button>
+                <span>·</span>
+                <button onclick="setTimerPreset(45)" class="hover:text-[#2C2B29] transition">45m</button>
+              </div>
+              <span id="timer-display" class="tabular-nums text-lg font-semibold tracking-tight text-[#2C2B29]">25:00</span>
+            </div>
+            <button onclick="toggleTimer()" id="timer-toggle-btn" class="w-8 h-8 rounded-lg bg-white border border-[#E6E2DA] flex items-center justify-center text-[#2C2B29] hover:bg-[#EAE6DD] transition" title="开始/暂停专注">
+              <svg id="timer-icon-play" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="timer-icon-pause" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <button onclick="resetTimer()" class="w-8 h-8 rounded-lg hover:bg-white/70 flex items-center justify-center text-[#78756E] hover:text-[#2C2B29] transition" title="重置计时">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            </button>
+          </div>
+
+          <!-- 低电量模式开关 -->
+          <button onclick="toggleLowBattery()" id="low-battery-btn" class="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-[#E6E2DA] bg-white hover:bg-[#F4F2ED] text-xs font-medium transition">
+            <span id="battery-dot" class="w-2 h-2 rounded-full bg-[#4E7A65]"></span>
+            <span id="battery-text">低电量模式：关</span>
+          </button>
+
+          <!-- 数据与云同步设置按钮 -->
+          <button onclick="openModal('sync-modal')" class="p-2.5 rounded-xl border border-[#E6E2DA] bg-white hover:bg-[#F4F2ED] text-[#5C5952] transition" title="云端实时同步与数据备份">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 低电量模式横幅提示 -->
+      <div id="low-battery-banner" class="hidden mt-4 pt-3 border-t border-[#E6E2DA] flex items-center justify-between text-xs text-[#6B5B45]">
+        <span>🌿 已进入低电量防崩盘模式：非紧急常规任务已自动折叠，今天只需守住「核心焦点」与「每日底线打卡」。</span>
+        <button onclick="toggleLowBattery()" class="underline underline-offset-2 font-medium shrink-0 ml-2">恢复完整视图</button>
+      </div>
+    </header>
+
+    <!-- 2. 关键节点与 DDL 倒计时看板（置顶插件） -->
+    <section class="space-y-3">
+      <div class="flex items-center justify-between px-1">
+        <div class="flex items-center gap-2">
+          <h2 class="font-serif-editorial text-base font-semibold text-[#2C2B29]">关键节点与 DDL 倒计时</h2>
+          <span id="ddl-count-badge" class="text-xs px-2 py-0.5 rounded-full bg-[#EFECE6] text-[#6E6A63] tabular-nums">0</span>
+        </div>
+        <button onclick="openDDLModal()" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-[#E6E2DA] hover:bg-[#F4F2ED] text-[#2C2B29] transition">
+          + 新增 DDL
+        </button>
+      </div>
+
+      <div id="ddl-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <!-- DDL 卡片由 JS 渲染 -->
+      </div>
+    </section>
+
+    <!-- 3. 主工作区：左主（任务与复习） + 右辅（复盘与花销） -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左侧 7 栏：每日必复习 + 三线任务 + 碎片时间胶囊 -->
+      <div class="lg:col-span-7 space-y-6">
+
+        <!-- 每日必复习 · 底线打卡 -->
+        <section class="card-surface p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <h2 class="font-serif-editorial text-base font-semibold">每日必复习 · 底线打卡</h2>
+                <span id="habit-progress-pill" class="text-xs px-2 py-0.5 rounded-full bg-[#F4F2ED] text-[#5C5952] tabular-nums">0/0</span>
+              </div>
+              <p class="text-xs text-[#78756E] mt-0.5">细水长流的底线动作，保持连续性比单日突击更重要</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="resetDailyHabits()" class="text-xs text-[#78756E] hover:text-[#2C2B29] px-2 py-1 rounded transition">重置今日</button>
+              <button onclick="openModal('habit-modal')" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[#E6E2DA] hover:bg-[#F4F2ED] transition">+ 添加习惯</button>
+            </div>
+          </div>
+
+          <div id="habit-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <!-- 习惯项由 JS 渲染 -->
+          </div>
+        </section>
+
+        <!-- 15 分钟碎片时间胶囊 -->
+        <section class="card-surface p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#FCFBF9]">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-[#8C7A6B]">15 MIN CAPSULE</span>
+              <span class="text-xs text-[#A39F97]">· 午休 / 通勤 / 脑力耗尽期</span>
+            </div>
+            <p id="capsule-result" class="text-sm font-medium text-[#2C2B29]">抽取一个无痛微行动，零负担启动</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="openModal('capsule-modal')" class="text-xs px-3 py-2 rounded-xl border border-[#E6E2DA] bg-white hover:bg-[#F4F2ED] text-[#5C5952] transition">
+              管理胶囊池
+            </button>
+            <button onclick="drawCapsule()" class="text-xs font-medium px-4 py-2 rounded-xl bg-[#2C2B29] hover:bg-[#42403D] text-white transition">
+              抽取一个微行动
+            </button>
+          </div>
+        </section>
+
+        <!-- 三线并行任务清单 -->
+        <section class="card-surface p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="font-serif-editorial text-base font-semibold">三线推进清单</h2>
+              <p class="text-xs text-[#78756E] mt-0.5">标星为「今日核心焦点」（建议不超过 3 项）</p>
+            </div>
+
+            <!-- 维度筛选器 -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs" id="task-filters">
+              <button onclick="setTaskFilter('all')" data-filter="all" class="filter-btn px-2.5 py-1 rounded-lg bg-[#2C2B29] text-white font-medium transition">全部</button>
+              <button onclick="setTaskFilter('study')" data-filter="study" class="filter-btn px-2.5 py-1 rounded-lg bg-[#F4F2ED] text-[#5C5952] hover:bg-[#EAE6DD] transition">期末冲刺</button>
+              <button onclick="setTaskFilter('cet6')" data-filter="cet6" class="filter-btn px-2.5 py-1 rounded-lg bg-[#F4F2ED] text-[#5C5952] hover:bg-[#EAE6DD] transition">六级备考</button>
+              <button onclick="setTaskFilter('work')" data-filter="work" class="filter-btn px-2.5 py-1 rounded-lg bg-[#F4F2ED] text-[#5C5952] hover:bg-[#EAE6DD] transition">日常工作</button>
+              <button onclick="setTaskFilter('life')" data-filter="life" class="filter-btn px-2.5 py-1 rounded-lg bg-[#F4F2ED] text-[#5C5952] hover:bg-[#EAE6DD] transition">生活杂务</button>
+            </div>
+          </div>
+
+          <!-- 快速添加任务表单 -->
+          <form onsubmit="addTask(event)" class="flex flex-col sm:flex-row gap-2 pt-1">
+            <input type="text" id="new-task-title" placeholder="写下具体下一步动作（如：整理系统分析第三章框架）..." required
+              class="flex-1 text-sm px-3.5 py-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29] transition" />
+            <div class="flex items-center gap-2">
+              <select id="new-task-category" class="text-xs px-2.5 py-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] text-[#2C2B29] focus:outline-none">
+                <option value="study">期末冲刺</option>
+                <option value="cet6">六级备考</option>
+                <option value="work">日常工作</option>
+                <option value="life">生活杂务</option>
+              </select>
+              <select id="new-task-priority" class="text-xs px-2.5 py-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] text-[#2C2B29] focus:outline-none">
+                <option value="P1">P1 重要</option>
+                <option value="P0">P0 紧急</option>
+                <option value="P2">P2 常规</option>
+              </select>
+              <button type="submit" class="text-xs font-medium px-4 py-2.5 rounded-xl bg-[#2C2B29] hover:bg-[#42403D] text-white shrink-0 transition">
+                添加
+              </button>
+            </div>
+          </form>
+
+          <!-- 任务列表容器 -->
+          <div id="task-list" class="space-y-2 pt-1">
+            <!-- 任务由 JS 渲染 -->
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧 5 栏：每日花销观察 + 工作复盘日志 -->
+      <div class="lg:col-span-5 space-y-6">
+
+        <!-- 每日花销与心理动因观察 -->
+        <section class="card-surface p-5 sm:p-6 space-y-4">
+          <div class="flex items-start justify-between">
+            <div>
+              <h2 class="font-serif-editorial text-base font-semibold">每日花销 · 消费动因</h2>
+              <p class="text-xs text-[#78756E] mt-0.5">看见高压期的「加班续命」与「情绪消费」</p>
+            </div>
+            <div class="text-right tabular-nums">
+              <div class="text-xs text-[#78756E]">今日支出</div>
+              <div id="expense-today-total" class="text-lg font-semibold text-[#2C2B29]">¥0.00</div>
+            </div>
+          </div>
+
+          <!-- 统计概览条 -->
+          <div class="grid grid-cols-2 gap-2.5 p-3 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] text-xs">
+            <div>
+              <span class="text-[#78756E]">本月累计支出</span>
+              <div id="expense-month-total" class="tabular-nums text-sm font-semibold text-[#2C2B29] mt-0.5">¥0.00</div>
+            </div>
+            <div>
+              <span class="text-[#78756E]">续命 / 情绪消费占比</span>
+              <div id="expense-emotional-ratio" class="tabular-nums text-sm font-semibold text-[#B06A4B] mt-0.5">0%</div>
+            </div>
+          </div>
+
+          <!-- 快速记账表单 -->
+          <form onsubmit="addExpense(event)" class="space-y-2.5">
+            <div class="grid grid-cols-12 gap-2">
+              <div class="col-span-5 relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[#78756E]">¥</span>
+                <input type="number" step="0.01" min="0.01" id="exp-amount" placeholder="金额" required
+                  class="w-full tabular-nums text-sm pl-7 pr-2.5 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29]" />
+              </div>
+              <select id="exp-category" class="col-span-3 text-xs px-2 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none">
+                <option value="餐饮">餐饮</option>
+                <option value="通勤">通勤</option>
+                <option value="学习资料">学习资料</option>
+                <option value="社交娱乐">社交娱乐</option>
+                <option value="其他">其他</option>
+              </select>
+              <select id="exp-motive" class="col-span-4 text-xs px-2 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none">
+                <option value="刚需">刚需日常</option>
+                <option value="加班续命">加班续命</option>
+                <option value="学习投资">学习投资</option>
+                <option value="情绪消费">情绪消费</option>
+              </select>
+            </div>
+            <div class="flex gap-2">
+              <input type="text" id="exp-note" placeholder="简短备注（如：美式咖啡 / 打印六级真题）"
+                class="flex-1 text-xs px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29]" />
+              <button type="submit" class="text-xs font-medium px-3.5 py-2 rounded-xl bg-[#2C2B29] hover:bg-[#42403D] text-white shrink-0 transition">
+                记一笔
+              </button>
+            </div>
+          </form>
+
+          <!-- 最近花销明细 -->
+          <div id="expense-list" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+            <!-- 账单由 JS 渲染 -->
+          </div>
+        </section>
+
+        <!-- 工作复盘与状态手记 -->
+        <section class="card-surface p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="font-serif-editorial text-base font-semibold">工作复盘与状态手记</h2>
+              <p class="text-xs text-[#78756E] mt-0.5">每日留痕，避免陷入机械忙碌</p>
+            </div>
+            <input type="date" id="reflection-date" onchange="loadReflectionByDate()"
+              class="text-xs px-2.5 py-1.5 rounded-lg bg-[#F9F8F6] border border-[#E6E2DA] text-[#2C2B29] tabular-nums focus:outline-none" />
+          </div>
+
+          <!-- 精力状态刻度 -->
+          <div class="space-y-1.5">
+            <label class="text-xs text-[#78756E]">今日精力状态</label>
+            <div class="grid grid-cols-3 gap-2 text-xs" id="energy-selector">
+              <button type="button" onclick="selectEnergy('high')" data-energy="high" class="energy-btn py-2 px-2 rounded-xl border border-[#E6E2DA] bg-[#F9F8F6] hover:bg-[#EFECE6] transition">⚡ 高能输出</button>
+              <button type="button" onclick="selectEnergy('steady')" data-energy="steady" class="energy-btn py-2 px-2 rounded-xl border border-[#2C2B29] bg-[#2C2B29] text-white transition">🌿 平稳推进</button>
+              <button type="button" onclick="selectEnergy('low')" data-energy="low" class="energy-btn py-2 px-2 rounded-xl border border-[#E6E2DA] bg-[#F9F8F6] hover:bg-[#EFECE6] transition">🪫 勉强续航</button>
+            </div>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="block text-[#5C5952] font-medium mb-1">1. 今日关键推进（工作 / 学业）</label>
+              <textarea id="ref-progress" rows="2" placeholder="记录今天真正往前推了一步的事情..."
+                class="w-full p-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29] resize-none leading-relaxed"></textarea>
+            </div>
+            <div>
+              <label class="block text-[#5C5952] font-medium mb-1">2. 卡点与待对齐事项</label>
+              <textarea id="ref-blocker" rows="2" placeholder="哪里消耗了过多时间？明天需要找谁确认什么？"
+                class="w-full p-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29] resize-none leading-relaxed"></textarea>
+            </div>
+            <div>
+              <label class="block text-[#5C5952] font-medium mb-1">3. 今日一句清醒洞察 / 自我肯定</label>
+              <input type="text" id="ref-insight" placeholder="例如：下班后虽然很累，但依然完成了20分钟听力复盘。"
+                class="w-full p-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29]" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span id="ref-saved-hint" class="text-[11px] text-[#8C8880]">内容实时保存并支持云端同步</span>
+            <button onclick="saveReflection(true)" class="text-xs font-medium px-4 py-2 rounded-xl bg-[#2C2B29] hover:bg-[#42403D] text-white transition">
+              保存当日复盘
+            </button>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 弹窗模态框区域 ================= -->
+
+  <!-- 1. 云端实时同步与数据备份弹窗 -->
+  <div id="sync-modal" class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-40 hidden items-center justify-center p-4">
+    <div class="bg-white border border-[#E6E2DA] rounded-2xl max-w-md w-full p-6 space-y-5 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-editorial text-lg font-semibold">云端秒级同步 & 数据管理</h3>
+        <button onclick="closeModal('sync-modal')" class="text-[#78756E] hover:text-[#2C2B29] text-lg leading-none">&times;</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <p class="text-[#5C5952] leading-relaxed">
+          在电脑和手机端填写<strong>相同的「同步空间口令」</strong>并保存，两端修改即可通过 Supabase 实时自动同步。
+        </p>
+
+        <div>
+          <label class="block font-medium text-[#2C2B29] mb-1">同步空间口令（自定义暗号，两端填一致即可）</label>
+          <input type="text" id="cfg-sync-id" placeholder="例如：my-study-2026"
+            class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29]" />
+        </div>
+
+        <details class="pt-1">
+          <summary class="cursor-pointer text-[#78756E] hover:text-[#2C2B29]">查看/修改 Supabase 连接参数（已预填）</summary>
+          <div class="space-y-2.5 mt-2.5 pt-2.5 border-t border-[#E6E2DA]">
+            <div>
+              <label class="block text-[#78756E] mb-1">Project URL</label>
+              <input type="text" id="cfg-sb-url" class="w-full px-3 py-1.5 rounded-lg bg-[#F9F8F6] border border-[#E6E2DA] text-[11px]" />
+            </div>
+            <div>
+              <label class="block text-[#78756E] mb-1">Publishable / Anon Key</label>
+              <input type="text" id="cfg-sb-key" class="w-full px-3 py-1.5 rounded-lg bg-[#F9F8F6] border border-[#E6E2DA] text-[11px]" />
+            </div>
+          </div>
+        </details>
+
+        <div class="flex gap-2 pt-1">
+          <button onclick="saveSyncConfig()" class="flex-1 py-2.5 rounded-xl bg-[#2C2B29] hover:bg-[#42403D] text-white font-medium transition">
+            保存并立即同步
+          </button>
+          <button onclick="forcePullFromCloud()" class="px-3.5 py-2.5 rounded-xl border border-[#E6E2DA] hover:bg-[#F4F2ED] text-[#2C2B29] transition" title="从云端强制拉取最新数据">
+            立即拉取
+          </button>
+        </div>
+      </div>
+
+      <div class="border-t border-[#E6E2DA] pt-4 space-y-2.5 text-xs">
+        <div class="font-medium text-[#2C2B29]">本地 JSON 备份与初始化</div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg border border-[#E6E2DA] hover:bg-[#F4F2ED] transition">导出 JSON 备份</button>
+          <label class="px-3 py-1.5 rounded-lg border border-[#E6E2DA] hover:bg-[#F4F2ED] cursor-pointer transition">
+            导入 JSON
+            <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+          </label>
+          <button onclick="clearDemoData()" class="px-3 py-1.5 rounded-lg border border-[#E5C5B8] text-[#B06A4B] hover:bg-[#FDF6F3] transition ml-auto">
+            清空所有示例数据
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 新增/编辑 DDL 弹窗 -->
+  <div id="ddl-modal" class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-40 hidden items-center justify-center p-4">
+    <div class="bg-white border border-[#E6E2DA] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 id="ddl-modal-title" class="font-serif-editorial text-lg font-semibold">新增关键节点 / DDL</h3>
+        <button onclick="closeModal('ddl-modal')" class="text-[#78756E] hover:text-[#2C2B29] text-lg">&times;</button>
+      </div>
+      <form onsubmit="saveDDL(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="ddl-edit-id" />
+        <div>
+          <label class="block font-medium mb-1">节点名称</label>
+          <input type="text" id="ddl-title" required placeholder="例如：六级笔试 / 专业课课程论文终稿"
+            class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] focus:outline-none focus:border-[#2C2B29]" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block font-medium mb-1">所属维度</label>
+            <select id="ddl-category" class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]">
+              <option value="study">期末冲刺</option>
+              <option value="cet6">六级备考</option>
+              <option value="work">日常工作</option>
+              <option value="life">生活节点</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium mb-1">截止日期与时间</label>
+            <input type="datetime-local" id="ddl-deadline" required
+              class="w-full px-2.5 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] tabular-nums" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">行动备注（可选）</label>
+          <input type="text" id="ddl-note" placeholder="例如：需查重并提交 PDF 至教务系统"
+            class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('ddl-modal')" class="px-4 py-2 rounded-xl border border-[#E6E2DA] hover:bg-[#F4F2ED]">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#2C2B29] text-white font-medium">保存节点</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. 添加每日必复习习惯弹窗 -->
+  <div id="habit-modal" class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-40 hidden items-center justify-center p-4">
+    <div class="bg-white border border-[#E6E2DA] rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-editorial text-lg font-semibold">添加每日底线习惯</h3>
+        <button onclick="closeModal('habit-modal')" class="text-[#78756E] hover:text-[#2C2B29] text-lg">&times;</button>
+      </div>
+      <form onsubmit="addHabit(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-medium mb-1">底线动作名称</label>
+          <input type="text" id="habit-title" required placeholder="例如：六级高频词 30 个 / 专业课背诵 1 章"
+            class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]" />
+        </div>
+        <div>
+          <label class="block font-medium mb-1">所属维度</label>
+          <select id="habit-category" class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]">
+            <option value="cet6">六级备考</option>
+            <option value="study">期末冲刺</option>
+            <option value="work">日常工作</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('habit-modal')" class="px-4 py-2 rounded-xl border border-[#E6E2DA]">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#2C2B29] text-white font-medium">确认添加</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. 管理 15 分钟碎片胶囊池弹窗 -->
+  <div id="capsule-modal" class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-40 hidden items-center justify-center p-4">
+    <div class="bg-white border border-[#E6E2DA] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-editorial text-lg font-semibold">15 分钟碎片微行动池</h3>
+        <button onclick="closeModal('capsule-modal')" class="text-[#78756E] hover:text-[#2C2B29] text-lg">&times;</button>
+      </div>
+      <form onsubmit="addCapsule(event)" class="flex gap-2 text-xs">
+        <input type="text" id="capsule-input" required placeholder="输入一个15分钟内可完成的微任务..."
+          class="flex-1 px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]" />
+        <button type="submit" class="px-3.5 py-2 rounded-xl bg-[#2C2B29] text-white font-medium">添加</button>
+      </form>
+      <div id="capsule-pool-list" class="space-y-1.5 max-h-60 overflow-y-auto text-xs"></div>
+    </div>
+  </div>
+
+  <!-- 5. 自定义卷首短句弹窗 -->
+  <div id="quote-modal" class="fixed inset-0 bg-black/30 backdrop-blur-[1px] z-40 hidden items-center justify-center p-4">
+    <div class="bg-white border border-[#E6E2DA] rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-serif-editorial text-lg font-semibold">添加一句自省短句</h3>
+        <button onclick="closeModal('quote-modal')" class="text-[#78756E] hover:text-[#2C2B29] text-lg">&times;</button>
+      </div>
+      <form onsubmit="addCustomQuote(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-medium mb-1">句子内容</label>
+          <textarea id="quote-input-text" rows="3" required placeholder="写下能让你在忙碌中安定下来的一句话..."
+            class="w-full p-3 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA] resize-none"></textarea>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">出处 / 署名（可选）</label>
+          <input type="text" id="quote-input-author" placeholder="例如：案头自省"
+            class="w-full px-3 py-2 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeModal('quote-modal')" class="px-4 py-2 rounded-xl border border-[#E6E2DA]">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#2C2B29] text-white font-medium">保存并展示</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ================= 预设与默认配置 =================
+    const DEFAULT_SUPABASE_URL = "https://jduvjskgovwydzlpcgym.supabase.co";
+    const DEFAULT_SUPABASE_KEY = "sb_publishable_f47eqbSzm_H0cjluJz23FA_ZHxzpE_S";
+    const STORAGE_KEY = "editorial_workspace_v2";
+    const SYNC_CFG_KEY = "editorial_sync_cfg_v2";
+
+    const CATEGORY_META = {
+      study: { label: "期末冲刺", color: "#B06A4B", bg: "#FAF2EE" },
+      cet6:  { label: "六级备考", color: "#4E7A65", bg: "#EEF5F1" },
+      work:  { label: "日常工作", color: "#4D6B82", bg: "#EEF3F7" },
+      life:  { label: "生活杂务", color: "#8C7A6B", bg: "#F5F2EE" }
+    };
+
+    const BUILTIN_QUOTES = [
+      { text: "把宏大的焦虑拆解为具体的动作，完成本身就是对混乱最好的回应。", author: "案头随笔" },
+      { text: "在多线并行的日子里，不求每件事都满分，但求每天都有稳稳推进的刻度。", author: "自省录" },
+      { text: "秩序不是为了束缚生活，而是为了在疲惫时依然有路可循。", author: "案头随笔" },
+      { text: "允许自己有低电量的夜晚，守住底线就已经赢过了情绪的惯性。", author: "夜航船" },
+      { text: "真正让人耗竭的往往不是任务本身，而是在几件事之间反复犹豫的内耗。", author: "清醒手记" },
+      { text: "慢慢来是一种诚实：承认精力的边界，然后把力气花在刀刃上。", author: "案头随笔" }
+    ];
+
+    function getTodayStr() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function addHoursISO(hours) {
+      const d = new Date(Date.now() + hours * 3600 * 1000);
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function createInitialState() {
+      const today = getTodayStr();
+      return {
+        updatedAt: Date.now(),
+        quoteIndex: 0,
+        customQuotes: [],
+        lowBattery: false,
+        ddls: [
+          { id: "d1", title: "专业课《系统分析》期末课程论文", category: "study", deadline: addHoursISO(36), note: "需查重并提交 PDF 终稿至教务系统" },
+          { id: "d2", title: "周度项目进度对齐与需求交付", category: "work", deadline: addHoursISO(78), note: "下班前同步本周数据看板给负责人" },
+          { id: "d3", title: "大学英语六级（CET-6）笔试", category: "cet6", deadline: addHoursISO(125), note: "带好准考证、2B铅笔与调频耳机" },
+          { id: "d4", title: "期末集中考试周开启", category: "study", deadline: addHoursISO(280), note: "整理三门核心专业课思维导图" }
+        ],
+        habits: [
+          { id: "h1", title: "六级核心高频词 30 个 + 熟词僻义", category: "cet6", streak: 11, doneDate: today },
+          { id: "h2", title: "六级听力精听 1 篇（盲听+跟读）", category: "cet6", streak: 6, doneDate: "" },
+          { id: "h3", title: "期末专业课核心概念复盘 30 分钟", category: "study", streak: 4, doneDate: "" }
+        ],
+        capsules: [
+          "背诵 15 个六级阅读高频替换词",
+          "精读 1 段六级真题长难句并拆解结构",
+          "梳理明天上班要对齐的 3 个核心问题",
+          "整理 1 页期末专业课易错概念对比",
+          "闭眼远离屏幕做 10 分钟深呼吸放空"
+        ],
+        tasks: [
+          { id: "t1", title: "完成课程论文第三章案例数据补充", category: "study", priority: "P0", starred: true, done: false },
+          { id: "t2", title: "整理本周工作复盘文档并发送周报", category: "work", priority: "P1", starred: true, done: false },
+          { id: "t3", title: "刷完 2024 年 12 月六级真题阅读理解", category: "cet6", priority: "P1", starred: false, done: false },
+          { id: "t4", title: "预约周末图书馆自习座位", category: "life", priority: "P2", starred: false, done: true }
+        ],
+        expenses: [
+          { id: "e1", amount: 24.00, category: "餐饮", motive: "加班续命", note: "晚间加班冰美式 + 简餐", date: today },
+          { id: "e2", amount: 18.50, category: "学习资料", motive: "学习投资", note: "打印六级真题套卷与复习提纲", date: today },
+          { id: "e3", amount: 6.00, category: "通勤", motive: "刚需", note: "地铁往返", date: today }
+        ],
+        reflections: {
+          [today]: {
+            energy: "steady",
+            progress: "白天稳住了日常需求推进，下班后利用碎片时间背完了今日份六级词汇。",
+            blocker: "晚间容易刷手机拖延进入复习状态，明天到家先洗漱再坐到书桌前。",
+            insight: "在多线压力下，能按部就班完成底线动作就已经很棒了。"
+          }
+        }
+      };
+    }
+
+    // ================= 状态管理与云端同步 =================
+    let state = loadState();
+    let currentFilter = "all";
+    let supabaseClient = null;
+    let realtimeChannel = null;
+    let pushDebounceTimer = null;
+    let isApplyingRemote = false;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) { console.error(e); }
+      return createInitialState();
+    }
+
+    function loadSyncConfig() {
+      try {
+        const raw = localStorage.getItem(SYNC_CFG_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY, syncId: "" };
+    }
+
+    function saveState(skipCloud = false) {
+      if (!skipCloud) {
+        state.updatedAt = Date.now();
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      renderAll();
+      if (!skipCloud && !isApplyingRemote) {
+        scheduleCloudPush();
+      }
+    }
+
+    function updateSyncUI(status, text) {
+      const dot = document.getElementById("sync-dot");
+      const label = document.getElementById("sync-label");
+      dot.className = "w-1.5 h-1.5 rounded-full";
+      if (status === "connected") {
+        dot.classList.add("bg-[#4E7A65]");
+      } else if (status === "syncing") {
+        dot.classList.add("bg-[#B06A4B]", "sync-pulse");
+      } else if (status === "error") {
+        dot.classList.add("bg-red-500");
+      } else {
+        dot.classList.add("bg-[#A39F97]");
+      }
+      label.textContent = text;
+    }
+
+    async function initCloudSync() {
+      const cfg = loadSyncConfig();
+      document.getElementById("cfg-sb-url").value = cfg.url || DEFAULT_SUPABASE_URL;
+      document.getElementById("cfg-sb-key").value = cfg.key || DEFAULT_SUPABASE_KEY;
+      document.getElementById("cfg-sync-id").value = cfg.syncId || "";
+
+      if (!cfg.url || !cfg.key || !cfg.syncId) {
+        updateSyncUI("local", "本地模式 · 点击设置同步口令");
+        return;
+      }
+
+      try {
+        updateSyncUI("syncing", "正在连接云端...");
+        if (realtimeChannel && supabaseClient) {
+          await supabaseClient.removeChannel(realtimeChannel);
+        }
+        supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+
+        // 1. 首次拉取云端数据
+        await pullFromCloud(cfg.syncId, true);
+
+        // 2. 订阅实时变更
+        realtimeChannel = supabaseClient
+          .channel(`sync-${cfg.syncId}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "workspace_sync",
+              filter: `id=eq.${cfg.syncId}`
+            },
+            (payload) => {
+              const remoteData = payload.new && payload.new.payload;
+              if (remoteData && remoteData.updatedAt > (state.updatedAt || 0)) {
+                isApplyingRemote = true;
+                state = remoteData;
+                saveState(true);
+                isApplyingRemote = false;
+                updateSyncUI("connected", `已实时同步 · ${cfg.syncId}`);
+                showToast("已同步来自另一端的最新修改");
+              }
+            }
+          )
+          .subscribe((status) => {
+            if (status === "SUBSCRIBED") {
+              updateSyncUI("connected", `实时同步中 · ${cfg.syncId}`);
+            }
+          });
+      } catch (err) {
+        console.error("Sync init error:", err);
+        updateSyncUI("error", "云端连接异常 · 点击检查");
+      }
+    }
+
+    async function pullFromCloud(syncId, isInitial = false) {
+      if (!supabaseClient || !syncId) return;
+      const { data, error } = await supabaseClient
+        .from("workspace_sync")
+        .select("payload")
+        .eq("id", syncId)
+        .maybeSingle();
+
+      if (error) {
+        console.error("Pull error:", error);
+        updateSyncUI("error", "云端读取失败（请检查建表SQL）");
+        if (!isInitial) showToast("拉取失败，请确认 Supabase 已建表", true);
+        return;
+      }
+
+      if (data && data.payload) {
+        const remote = data.payload;
+        if (!isInitial || (remote.updatedAt || 0) > (state.updatedAt || 0)) {
+          isApplyingRemote = true;
+          state = remote;
+          saveState(true);
+          isApplyingRemote = false;
+          if (!isInitial) showToast("已从云端拉取最新数据");
+        } else if ((state.updatedAt || 0) > (remote.updatedAt || 0)) {
+          await pushToCloudNow();
+        }
+      } else {
+        // 云端还没有这个口令的数据，把当前本地数据推上去初始化
+        await pushToCloudNow();
+      }
+    }
+
+    function scheduleCloudPush() {
+      const cfg = loadSyncConfig();
+      if (!supabaseClient || !cfg.syncId) return;
+      updateSyncUI("syncing", "正在同步到云端...");
+      clearTimeout(pushDebounceTimer);
+      pushDebounceTimer = setTimeout(() => {
+        pushToCloudNow();
+      }, 450);
+    }
+
+    async function pushToCloudNow() {
+      const cfg = loadSyncConfig();
+      if (!supabaseClient || !cfg.syncId) return;
+      const { error } = await supabaseClient
+        .from("workspace_sync")
+        .upsert({
+          id: cfg.syncId,
+          payload: state,
+          updated_at: new Date().toISOString()
+        });
+
+      if (error) {
+        console.error("Push error:", error);
+        updateSyncUI("error", "同步写入失败 · 点击检查");
+      } else {
+        updateSyncUI("connected", `实时同步中 · ${cfg.syncId}`);
+      }
+    }
+
+    async function saveSyncConfig() {
+      const url = document.getElementById("cfg-sb-url").value.trim();
+      const key = document.getElementById("cfg-sb-key").value.trim();
+      const syncId = document.getElementById("cfg-sync-id").value.trim();
+      if (!syncId) {
+        showToast("请先填写一个同步空间口令", true);
+        return;
+      }
+      localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ url, key, syncId }));
+      closeModal("sync-modal");
+      showToast("正在连接并同步...");
+      await initCloudSync();
+    }
+
+    async function forcePullFromCloud() {
+      const cfg = loadSyncConfig();
+      if (!cfg.syncId) {
+        showToast("请先保存同步口令", true);
+        return;
+      }
+      await pullFromCloud(cfg.syncId, false);
+    }
+
+    // ================= 渲染函数 =================
+    function renderAll() {
+      renderHeader();
+      renderDDLs();
+      renderHabits();
+      renderTasks();
+      renderExpenses();
+      renderReflection();
+      renderCapsulePool();
+    }
+
+    function renderHeader() {
+      const now = new Date();
+      const weekMap = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+      document.getElementById("header-date").textContent =
+        `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · ${weekMap[now.getDay()]}`;
+
+      const allQuotes = [...BUILTIN_QUOTES, ...(state.customQuotes || [])];
+      const idx = (state.quoteIndex || 0) % allQuotes.length;
+      const q = allQuotes[idx];
+      document.getElementById("daily-quote-text").textContent = `“${q.text}”`;
+      document.getElementById("daily-quote-author").textContent = `—— ${q.author || "案头随笔"}`;
+
+      // 低电量模式状态
+      const btn = document.getElementById("low-battery-btn");
+      const dot = document.getElementById("battery-dot");
+      const txt = document.getElementById("battery-text");
+      const banner = document.getElementById("low-battery-banner");
+      if (state.lowBattery) {
+        btn.classList.add("bg-[#FDF8F2]", "border-[#D9C3A9]", "text-[#6B5B45]");
+        dot.className = "w-2 h-2 rounded-full bg-[#D98A3C]";
+        txt.textContent = "低电量模式：开";
+        banner.classList.remove("hidden");
+      } else {
+        btn.classList.remove("bg-[#FDF8F2]", "border-[#D9C3A9]", "text-[#6B5B45]");
+        dot.className = "w-2 h-2 rounded-full bg-[#4E7A65]";
+        txt.textContent = "低电量模式：关";
+        banner.classList.add("hidden");
+      }
+    }
+
+    function renderDDLs() {
+      const grid = document.getElementById("ddl-grid");
+      const sorted = [...(state.ddls || [])].sort((a, b) => new Date(a.deadline) - new Date(b.deadline));
+      document.getElementById("ddl-count-badge").textContent = sorted.length;
+
+      if (sorted.length === 0) {
+        grid.innerHTML = `<div class="col-span-full card-surface p-6 text-center text-xs text-[#78756E]">暂无关键节点，点击右上角「+ 新增 DDL」添加你的作业或考试倒计时</div>`;
+        return;
+      }
+
+      grid.innerHTML = sorted.map(item => {
+        const diffMs = new Date(item.deadline) - Date.now();
+        const isExpired = diffMs <= 0;
+        const isUrgent = !isExpired && diffMs <= 48 * 3600 * 1000;
+        const meta = CATEGORY_META[item.category] || CATEGORY_META.study;
+
+        let timeHtml = "";
+        if (isExpired) {
+          timeHtml = `<span class="text-xs font-medium text-[#A39F97]">已截止</span>`;
+        } else {
+          const totalHours = Math.floor(diffMs / 3600000);
+          const days = Math.floor(totalHours / 24);
+          const hours = totalHours % 24;
+          timeHtml = `
+            <div class="tabular-nums flex items-baseline gap-1">
+              <span class="text-xs text-[#78756E]">剩</span>
+              <span class="text-xl font-bold ${isUrgent ? 'text-[#B85D19]' : 'text-[#2C2B29]'}">${days}</span>
+              <span class="text-xs text-[#78756E]">天</span>
+              <span class="text-base font-semibold ${isUrgent ? 'text-[#B85D19]' : 'text-[#2C2B29]'}">${hours}</span>
+              <span class="text-xs text-[#78756E]">时</span>
+            </div>
+          `;
+        }
+
+        const dObj = new Date(item.deadline);
+        const dateLabel = `${dObj.getMonth() + 1}月${dObj.getDate()}日 ${String(dObj.getHours()).padStart(2, '0')}:${String(dObj.getMinutes()).padStart(2, '0')}`;
+
+        return `
+          <div class="card-surface p-4 flex flex-col justify-between gap-3 ${isUrgent ? 'bg-[#FFFDF9] border-[#E8C59B]' : ''} ${isExpired ? 'opacity-60' : ''}">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md" style="background:${meta.bg};color:${meta.color}">
+                  <span class="w-1.5 h-1.5 rounded-full" style="background:${meta.color}"></span>${meta.label}
+                </span>
+                <div class="flex items-center gap-1.5 text-[#8C8880]">
+                  <button onclick="openDDLModal('${item.id}')" class="hover:text-[#2C2B29] text-xs" title="编辑">✎</button>
+                  <button onclick="deleteDDL('${item.id}')" class="hover:text-red-600 text-xs" title="删除">&times;</button>
+                </div>
+              </div>
+              <h3 class="text-sm font-semibold text-[#2C2B29] leading-snug">${escapeHtml(item.title)}</h3>
+              ${item.note ? `<p class="text-[11px] text-[#78756E] line-clamp-1">${escapeHtml(item.note)}</p>` : ''}
+            </div>
+
+            <div class="pt-2 border-t border-[#F0EDE6] flex items-end justify-between gap-2">
+              <div>
+                ${timeHtml}
+                <div class="text-[11px] text-[#9A968E] tabular-nums mt-0.5">${dateLabel}</div>
+              </div>
+              <button onclick="breakdownDDL('${item.id}')" class="text-[11px] px-2.5 py-1 rounded-lg border border-[#E6E2DA] bg-white hover:bg-[#F4F2ED] text-[#5C5952] shrink-0 transition" title="一键生成今日推进任务">
+                ↳ 拆解任务
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderHabits() {
+      const list = document.getElementById("habit-list");
+      const today = getTodayStr();
+      const habits = state.habits || [];
+      const doneCount = habits.filter(h => h.doneDate === today).length;
+      document.getElementById("habit-progress-pill").textContent = `${doneCount}/${habits.length}`;
+
+      if (habits.length === 0) {
+        list.innerHTML = `<div class="col-span-full text-xs text-[#78756E] py-3 text-center">暂无每日必复习项，点击右上角添加</div>`;
+        return;
+      }
+
+      list.innerHTML = habits.map(h => {
+        const isDone = h.doneDate === today;
+        const meta = CATEGORY_META[h.category] || CATEGORY_META.cet6;
+        return `
+          <div class="flex items-center justify-between gap-2.5 p-3 rounded-xl border transition ${isDone ? 'bg-[#F4F7F5] border-[#CFE0D6]' : 'bg-[#F9F8F6] border-[#E6E2DA] hover:border-[#D5CFC4]'}">
+            <button onclick="toggleHabit('${h.id}')" class="flex items-center gap-2.5 text-left flex-1 min-w-0">
+              <span class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${isDone ? 'bg-[#4E7A65] border-[#4E7A65] text-white' : 'border-[#B8B3A8] bg-white'}">
+                ${isDone ? '<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
+              </span>
+              <div class="min-w-0">
+                <div class="text-xs font-medium truncate ${isDone ? 'task-done' : 'text-[#2C2B29]'}">${escapeHtml(h.title)}</div>
+                <div class="flex items-center gap-2 text-[11px] mt-0.5">
+                  <span style="color:${meta.color}">${meta.label}</span>
+                  <span class="text-[#8C8880] tabular-nums">连续 ${h.streak || 0} 天</span>
+                </div>
+              </div>
+            </button>
+            <button onclick="deleteHabit('${h.id}')" class="text-xs text-[#A39F97] hover:text-red-600 px-1">&times;</button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderTasks() {
+      const list = document.getElementById("task-list");
+      let tasks = [...(state.tasks || [])];
+
+      if (currentFilter !== "all") {
+        tasks = tasks.filter(t => t.category === currentFilter);
+      }
+
+      // 低电量模式：仅保留星标焦点任务或 P0 紧急任务
+      if (state.lowBattery) {
+        tasks = tasks.filter(t => t.starred || t.priority === "P0");
+      }
+
+      // 排序：未完成在前 -> 星标在前 -> 优先级 P0/P1/P2
+      const pWeight = { P0: 0, P1: 1, P2: 2 };
+      tasks.sort((a, b) => {
+        if (a.done !== b.done) return a.done ? 1 : -1;
+        if (a.starred !== b.starred) return a.starred ? -1 : 1;
+        return (pWeight[a.priority] ?? 1) - (pWeight[b.priority] ?? 1);
+      });
+
+      if (tasks.length === 0) {
+        list.innerHTML = `<div class="text-xs text-[#78756E] py-6 text-center bg-[#F9F8F6] rounded-xl border border-dashed border-[#E6E2DA]">
+          ${state.lowBattery ? '低电量模式下暂无高优焦点任务，可为关键任务点亮星标' : '当前分类下暂无待办事项'}
+        </div>`;
+        return;
+      }
+
+      list.innerHTML = tasks.map(t => {
+        const meta = CATEGORY_META[t.category] || CATEGORY_META.work;
+        return `
+          <div class="group flex items-center justify-between gap-3 p-3 rounded-xl border transition ${t.starred && !t.done ? 'bg-[#FCFBF8] border-[#DCD4C6]' : 'bg-white border-[#EFECE6] hover:border-[#DCD7CD]'}">
+            <div class="flex items-center gap-3 flex-1 min-w-0">
+              <button onclick="toggleTask('${t.id}')" class="w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${t.done ? 'bg-[#2C2B29] border-[#2C2B29] text-white' : 'border-[#B8B3A8] hover:border-[#2C2B29]'}">
+                ${t.done ? '<svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>' : ''}
+              </button>
+              <span class="text-sm truncate ${t.done ? 'task-done' : 'text-[#2C2B29]'}">${escapeHtml(t.title)}</span>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] px-2 py-0.5 rounded-md font-medium" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
+              <span class="text-[11px] tabular-nums px-1.5 py-0.5 rounded bg-[#F4F2ED] text-[#6E6A63]">${t.priority}</span>
+              <button onclick="toggleStarTask('${t.id}')" class="text-sm transition ${t.starred ? 'text-[#C88A3B]' : 'text-[#D5CFC4] hover:text-[#8C8880]'}" title="设为今日核心焦点">
+                ★
+              </button>
+              <button onclick="deleteTask('${t.id}')" class="text-xs text-[#B8B3A8] hover:text-red-600 px-1 transition">&times;</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderExpenses() {
+      const list = document.getElementById("expense-list");
+      const today = getTodayStr();
+      const monthPrefix = today.slice(0, 7);
+      const exps = state.expenses || [];
+
+      const todayTotal = exps.filter(e => e.date === today).reduce((s, e) => s + Number(e.amount), 0);
+      const monthExps = exps.filter(e => (e.date || "").startsWith(monthPrefix));
+      const monthTotal = monthExps.reduce((s, e) => s + Number(e.amount), 0);
+      const emotionalTotal = monthExps
+        .filter(e => e.motive === "加班续命" || e.motive === "情绪消费")
+        .reduce((s, e) => s + Number(e.amount), 0);
+
+      document.getElementById("expense-today-total").textContent = `¥${todayTotal.toFixed(2)}`;
+      document.getElementById("expense-month-total").textContent = `¥${monthTotal.toFixed(2)}`;
+      const ratio = monthTotal > 0 ? Math.round((emotionalTotal / monthTotal) * 100) : 0;
+      document.getElementById("expense-emotional-ratio").textContent = `${ratio}%`;
+
+      if (exps.length === 0) {
+        list.innerHTML = `<div class="text-xs text-[#78756E] text-center py-4">暂无花销记录</div>`;
+        return;
+      }
+
+      list.innerHTML = exps.slice(0, 20).map(e => {
+        const isEmotional = e.motive === "加班续命" || e.motive === "情绪消费";
+        return `
+          <div class="flex items-center justify-between gap-2 py-2 px-2.5 rounded-lg hover:bg-[#F9F8F6] border-b border-[#F4F2ED] last:border-none text-xs">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium text-[#2C2B29] truncate">${escapeHtml(e.note || e.category)}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded ${isEmotional ? 'bg-[#FAF2EE] text-[#B06A4B]' : 'bg-[#F4F2ED] text-[#6E6A63]'}">${escapeHtml(e.motive)}</span>
+              </div>
+              <div class="text-[11px] text-[#9A968E] mt-0.5 tabular-nums">${e.date} · ${e.category}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="tabular-nums font-semibold text-[#2C2B29]">-¥${Number(e.amount).toFixed(2)}</span>
+              <button onclick="deleteExpense('${e.id}')" class="text-[#B8B3A8] hover:text-red-600">&times;</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderReflection() {
+      const dateInput = document.getElementById("reflection-date");
+      if (!dateInput.value) dateInput.value = getTodayStr();
+      const d = dateInput.value;
+      const entry = (state.reflections && state.reflections[d]) || { energy: "steady", progress: "", blocker: "", insight: "" };
+
+      document.getElementById("ref-progress").value = entry.progress || "";
+      document.getElementById("ref-blocker").value = entry.blocker || "";
+      document.getElementById("ref-insight").value = entry.insight || "";
+      highlightEnergyBtn(entry.energy || "steady");
+    }
+
+    function renderCapsulePool() {
+      const container = document.getElementById("capsule-pool-list");
+      const pool = state.capsules || [];
+      container.innerHTML = pool.map((item, idx) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F9F8F6] border border-[#E6E2DA]">
+          <span class="text-[#2C2B29]">${escapeHtml(item)}</span>
+          <button onclick="deleteCapsule(${idx})" class="text-[#A39F97] hover:text-red-600 px-1">&times;</button>
+        </div>
+      `).join("");
+    }
+
+    // ================= 交互逻辑 =================
+    function nextQuote() {
+      const total = BUILTIN_QUOTES.length + (state.customQuotes || []).length;
+      state.quoteIndex = ((state.quoteIndex || 0) + 1) % total;
+      saveState();
+    }
+
+    function addCustomQuote(e) {
+      e.preventDefault();
+      const text = document.getElementById("quote-input-text").value.trim();
+      const author = document.getElementById("quote-input-author").value.trim() || "案头自省";
+      if (!text) return;
+      state.customQuotes = state.customQuotes || [];
+      state.customQuotes.push({ text, author });
+      state.quoteIndex = BUILTIN_QUOTES.length + state.customQuotes.length - 1;
+      document.getElementById("quote-input-text").value = "";
+      document.getElementById("quote-input-author").value = "";
+      closeModal("quote-modal");
+      saveState();
+      showToast("已添加并切换至你的专属短句");
+    }
+
+    function toggleLowBattery() {
+      state.lowBattery = !state.lowBattery;
+      saveState();
+      showToast(state.lowBattery ? "已切换至低电量防崩盘模式" : "已恢复完整视图");
+    }
+
+    // DDL 操作
+    function openDDLModal(id = null) {
+      document.getElementById("ddl-edit-id").value = id || "";
+      if (id) {
+        const item = state.ddls.find(d => d.id === id);
+        if (!item) return;
+        document.getElementById("ddl-modal-title").textContent = "编辑关键节点";
+        document.getElementById("ddl-title").value = item.title;
+        document.getElementById("ddl-category").value = item.category;
+        document.getElementById("ddl-deadline").value = item.deadline;
+        document.getElementById("ddl-note").value = item.note || "";
+      } else {
+        document.getElementById("ddl-modal-title").textContent = "新增关键节点 / DDL";
+        document.getElementById("ddl-title").value = "";
+        document.getElementById("ddl-category").value = "study";
+        document.getElementById("ddl-deadline").value = addHoursISO(48);
+        document.getElementById("ddl-note").value = "";
+      }
+      openModal("ddl-modal");
+    }
+
+    function saveDDL(e) {
+      e.preventDefault();
+      const id = document.getElementById("ddl-edit-id").value;
+      const title = document.getElementById("ddl-title").value.trim();
+      const category = document.getElementById("ddl-category").value;
+      const deadline = document.getElementById("ddl-deadline").value;
+      const note = document.getElementById("ddl-note").value.trim();
+
+      if (id) {
+        const idx = state.ddls.findIndex(d => d.id === id);
+        if (idx > -1) state.ddls[idx] = { ...state.ddls[idx], title, category, deadline, note };
+      } else {
+        state.ddls.push({ id: "d_" + Date.now(), title, category, deadline, note });
+      }
+      closeModal("ddl-modal");
+      saveState();
+      showToast("节点已保存");
+    }
+
+    function deleteDDL(id) {
+      state.ddls = state.ddls.filter(d => d.id !== id);
+      saveState();
+    }
+
+    function breakdownDDL(id) {
+      const ddl = state.ddls.find(d => d.id === id);
+      if (!ddl) return;
+      state.tasks.unshift({
+        id: "t_" + Date.now(),
+        title: `推进：${ddl.title}`,
+        category: ddl.category,
+        priority: "P0",
+        starred: true,
+        done: false
+      });
+      saveState();
+      showToast("已生成今日核心推进任务并置顶");
+    }
+
+    // 习惯操作
+    function toggleHabit(id) {
+      const today = getTodayStr();
+      const h = state.habits.find(item => item.id === id);
+      if (!h) return;
+      if (h.doneDate === today) {
+        h.doneDate = "";
+        h.streak = Math.max(0, (h.streak || 1) - 1);
+      } else {
+        h.doneDate = today;
+        h.streak = (h.streak || 0) + 1;
+        showToast(`底线打卡完成 · 已连续 ${h.streak} 天`);
+      }
+      saveState();
+    }
+
+    function resetDailyHabits() {
+      state.habits.forEach(h => { h.doneDate = ""; });
+      saveState();
+      showToast("今日底线打卡状态已重置");
+    }
+
+    function addHabit(e) {
+      e.preventDefault();
+      const title = document.getElementById("habit-title").value.trim();
+      const category = document.getElementById("habit-category").value;
+      if (!title) return;
+      state.habits.push({ id: "h_" + Date.now(), title, category, streak: 0, doneDate: "" });
+      document.getElementById("habit-title").value = "";
+      closeModal("habit-modal");
+      saveState();
+    }
+
+    function deleteHabit(id) {
+      state.habits = state.habits.filter(h => h.id !== id);
+      saveState();
+    }
+
+    // 碎片时间胶囊
+    function drawCapsule() {
+      const pool = state.capsules || [];
+      if (pool.length === 0) {
+        showToast("胶囊池为空，先添加几个微行动吧", true);
+        return;
+      }
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      document.getElementById("capsule-result").innerHTML = `<span class="text-[#4E7A65]">✦ 当前抽取：</span>${escapeHtml(picked)}`;
+    }
+
+    function addCapsule(e) {
+      e.preventDefault();
+      const val = document.getElementById("capsule-input").value.trim();
+      if (!val) return;
+      state.capsules.push(val);
+      document.getElementById("capsule-input").value = "";
+      saveState();
+    }
+
+    function deleteCapsule(idx) {
+      state.capsules.splice(idx, 1);
+      saveState();
+    }
+
+    // 任务操作
+    function setTaskFilter(filter) {
+      currentFilter = filter;
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        if (btn.dataset.filter === filter) {
+          btn.className = "filter-btn px-2.5 py-1 rounded-lg bg-[#2C2B29] text-white font-medium transition";
+        } else {
+          btn.className = "filter-btn px-2.5 py-1 rounded-lg bg-[#F4F2ED] text-[#5C5952] hover:bg-[#EAE6DD] transition";
+        }
+      });
+      renderTasks();
+    }
+
+    function addTask(e) {
+      e.preventDefault();
+      const title = document.getElementById("new-task-title").value.trim();
+      const category = document.getElementById("new-task-category").value;
+      const priority = document.getElementById("new-task-priority").value;
+      if (!title) return;
+      state.tasks.unshift({
+        id: "t_" + Date.now(),
+        title,
+        category,
+        priority,
+        starred: priority === "P0",
+        done: false
+      });
+      document.getElementById("new-task-title").value = "";
+      saveState();
+    }
+
+    function toggleTask(id) {
+      const t = state.tasks.find(item => item.id === id);
+      if (t) {
+        t.done = !t.done;
+        saveState();
+      }
+    }
+
+    function toggleStarTask(id) {
+      const t = state.tasks.find(item => item.id === id);
+      if (!t) return;
+      if (!t.starred) {
+        const starredCount = state.tasks.filter(x => x.starred && !x.done).length;
+        if (starredCount >= 3) {
+          showToast("今日核心焦点已满 3 项，建议先专注完成当前焦点");
+        }
+      }
+      t.starred = !t.starred;
+      saveState();
+    }
+
+    function deleteTask(id) {
+      state.tasks = state.tasks.filter(t => t.id !== id);
+      saveState();
+    }
+
+    // 记账操作
+    function addExpense(e) {
+      e.preventDefault();
+      const amount = parseFloat(document.getElementById("exp-amount").value);
+      const category = document.getElementById("exp-category").value;
+      const motive = document.getElementById("exp-motive").value;
+      const note = document.getElementById("exp-note").value.trim();
+      if (isNaN(amount) || amount <= 0) return;
+
+      state.expenses.unshift({
+        id: "e_" + Date.now(),
+        amount,
+        category,
+        motive,
+        note,
+        date: getTodayStr()
+      });
+      document.getElementById("exp-amount").value = "";
+      document.getElementById("exp-note").value = "";
+      saveState();
+      showToast(`已记账 ¥${amount.toFixed(2)}`);
+    }
+
+    function deleteExpense(id) {
+      state.expenses = state.expenses.filter(e => e.id !== id);
+      saveState();
+    }
+
+    // 工作复盘操作
+    let selectedEnergy = "steady";
+    function selectEnergy(level) {
+      selectedEnergy = level;
+      highlightEnergyBtn(level);
+      saveReflection(false);
+    }
+
+    function highlightEnergyBtn(level) {
+      selectedEnergy = level;
+      document.querySelectorAll(".energy-btn").forEach(btn => {
+        if (btn.dataset.energy === level) {
+          btn.className = "energy-btn py-2 px-2 rounded-xl border border-[#2C2B29] bg-[#2C2B29] text-white transition";
+        } else {
+          btn.className = "energy-btn py-2 px-2 rounded-xl border border-[#E6E2DA] bg-[#F9F8F6] hover:bg-[#EFECE6] transition";
+        }
+      });
+    }
+
+    function loadReflectionByDate() {
+      renderReflection();
+    }
+
+    function saveReflection(notify = false) {
+      const d = document.getElementById("reflection-date").value || getTodayStr();
+      state.reflections = state.reflections || {};
+      state.reflections[d] = {
+        energy: selectedEnergy,
+        progress: document.getElementById("ref-progress").value,
+        blocker: document.getElementById("ref-blocker").value,
+        insight: document.getElementById("ref-insight").value
+      };
+      saveState();
+      if (notify) showToast("当日复盘手记已保存并同步");
+    }
+
+    // ================= 专注计时器 =================
+    let timerSeconds = 25 * 60;
+    let timerDefault = 25 * 60;
+    let timerInterval = null;
+
+    function updateTimerDisplay() {
+      const m = Math.floor(timerSeconds / 60);
+      const s = timerSeconds % 60;
+      document.getElementById("timer-display").textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function setTimerPreset(mins) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      timerDefault = mins * 60;
+      timerSeconds = timerDefault;
+      updateTimerDisplay();
+      document.getElementById("timer-icon-play").classList.remove("hidden");
+      document.getElementById("timer-icon-pause").classList.add("hidden");
+    }
+
+    function toggleTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        document.getElementById("timer-icon-play").classList.remove("hidden");
+        document.getElementById("timer-icon-pause").classList.add("hidden");
+      } else {
+        document.getElementById("timer-icon-play").classList.add("hidden");
+        document.getElementById("timer-icon-pause").classList.remove("hidden");
+        timerInterval = setInterval(() => {
+          if (timerSeconds > 0) {
+            timerSeconds--;
+            updateTimerDisplay();
+          } else {
+            clearInterval(timerInterval);
+            timerInterval = null;
+            showToast("专注时段结束，起来喝口水休息一下吧");
+            resetTimer();
+          }
+        }, 1000);
+      }
+    }
+
+    function resetTimer() {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      timerSeconds = timerDefault;
+      updateTimerDisplay();
+      document.getElementById("timer-icon-play").classList.remove("hidden");
+      document.getElementById("timer-icon-pause").classList.add("hidden");
+    }
+
+    // ================= 备份与清理 =================
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `workspace-backup-${getTodayStr()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          state = parsed;
+          saveState();
+          closeModal("sync-modal");
+          showToast("数据导入成功");
+        } catch (err) {
+          showToast("JSON 文件格式无效", true);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function clearDemoData() {
+      state = {
+        updatedAt: Date.now(),
+        quoteIndex: 0,
+        customQuotes: [],
+        lowBattery: false,
+        ddls: [],
+        habits: [],
+        capsules: ["背诵 15 个六级高频词", "梳理今日工作待办优先级"],
+        tasks: [],
+        expenses: [],
+        reflections: {}
+      };
+      saveState();
+      closeModal("sync-modal");
+      showToast("已清空所有示例数据，开始记录你的节奏吧");
+    }
+
+    // ================= 通用工具 =================
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove("hidden");
+      el.classList.add("flex");
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add("hidden");
+      el.classList.remove("flex");
+    }
+
+    function showToast(msg, isError = false) {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+      toast.className = `px-4 py-2 rounded-full text-xs font-medium shadow-md border transition-all duration-300 ${
+        isError ? "bg-[#FDF3F2] border-[#E5B8B2] text-[#A63A2B]" : "bg-[#2C2B29] border-[#2C2B29] text-white"
+      }`;
+      toast.textContent = msg;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 300);
+      }, 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // 启动初始化
+    document.getElementById("reflection-date").value = getTodayStr();
+    renderAll();
+    initCloudSync();
+    // 每分钟刷新一次倒计时数字
+    setInterval(renderDDLs, 60000);
+  </script>
+</body>
+</html>
